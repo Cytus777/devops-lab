@@ -1,3 +1,20 @@
 spring:
   application:
     name: devops-lab
+  datasource:
+    url: jdbc:postgresql://localhost:5432/notes
+    username: notes
+    password: notes      # ⚠️ ชั่วคราว — Phase 5 จะย้ายไปเป็น Secret
+  jpa:
+    hibernate:
+      ddl-auto: validate # ให้ Flyway เป็นคนสร้างตาราง ไม่ใช่ Hibernate
+    open-in-view: false
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true    # เปิด /actuator/health/liveness และ /readiness ไว้ใช้ใน k8s
