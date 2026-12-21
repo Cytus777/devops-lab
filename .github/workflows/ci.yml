@@ -74,10 +74,10 @@ jobs:
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD \
-            aquasec/trivy:<เวอร์ชัน> \
+            aquasec/trivy:0.77.0 \
             image --exit-code 1 --severity CRITICAL --ignore-unfixed \
             "$IMAGE:${{ github.sha }}"
-        # ⚠️ แทน <เวอร์ชัน> ด้วยเลขจริงจากหน้า GitHub releases ของ aquasecurity/trivy — ห้ามใช้ latest
+        # pin เวอร์ชันตายตัว (v0.77.0 ออก 2026-12-01) — ห้ามใช้ latest
 
   # ---------- release: เฉพาะ main — เลื่อนขั้น image ที่ผ่าน scan เป็น :latest ----------
   release:
