@@ -1,0 +1,95 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:                       # ทุก PR ต้องผ่าน CI ก่อน merge
+
+permissions:
+  contents: read
+  packages: write                     # ให้ GITHUB_TOKEN push image ไป GHCR ได้
+
+env:
+  IMAGE: ghcr.io/cytus777/devops-lab  # ตัวพิมพ์เล็กเท่านั้น
+
+jobs:
+  # ---------- test: รัน gradle test คู่กับ postgres ชั่วคราว ----------
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_DB: notes
+          POSTGRES_USER: notes
+          POSTGRES_PASSWORD: notes    # DB ทิ้งทันทีหลัง job จบ — ไม่ใช่ความลับ
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U notes -d notes"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v5   # จัดการ Gradle cache ให้อัตโนมัติ
+      - run: ./gradlew test
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/notes
+      - uses: actions/upload-artifact@v5       # เก็บรายงาน test ไว้ดาวน์โหลดดู
+        if: always()                           # เก็บแม้ test fail
+        with:
+          name: test-results
+          path: build/reports/tests/test/
+
+  # ---------- build: สร้าง image แล้ว push tag :<sha> ----------
+  build:
+    needs: test                       # test ต้องผ่านก่อน
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}  # token ชั่วคราวที่ GitHub สร้างให้ทุก run
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha                 # ใช้ layer cache ข้าม run
+          cache-to: type=gha,mode=max
+
+  # ---------- scan: ตรวจช่องโหว่ใน image ----------
+  scan:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trivy scan
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD \
+            aquasec/trivy:<เวอร์ชัน> \
+            image --exit-code 1 --severity CRITICAL --ignore-unfixed \
+            "$IMAGE:${{ github.sha }}"
+        # ⚠️ แทน <เวอร์ชัน> ด้วยเลขจริงจากหน้า GitHub releases ของ aquasecurity/trivy — ห้ามใช้ latest
+
+  # ---------- release: เฉพาะ main — เลื่อนขั้น image ที่ผ่าน scan เป็น :latest ----------
+  release:
+    needs: scan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:${{ github.sha }}"
+        # ติดป้าย latest ให้ image เดิมใน registry โดยไม่ต้อง pull/build ใหม่
