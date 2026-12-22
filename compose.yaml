@@ -16,19 +16,33 @@ services:
       timeout: 3s
       retries: 10
 
+  migrate:
+    image: flyway/flyway:12.11.0
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
+      FLYWAY_USER: ${POSTGRES_USER}
+      FLYWAY_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      # ไฟล์ SQL ชุดเดียวกับในแอป, /flyway/sql คือที่ที่ image หา migration โดย default, :ro = อ่านอย่างเดียว
+      - ./src/main/resources/db/migration:/flyway/sql:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
   app:
     build: .
-    image: devops-lab:dev
+    image: devops-lab:${APP_TAG:-dev}          # (1) ปกติได้ tag dev แต่สั่งรันเวอร์ชันเก่าได้ (ใช้ใน 3.3)
     environment:
-      # override ค่าใน application.yaml — Spring แปลง env var เป็น property ให้อัตโนมัติ
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_FLYWAY_ENABLED: "false"           # (2) migration เป็นหน้าที่ของ service migrate แล้ว
     ports:
       - "8080:8080"
     depends_on:
-      db:
-        condition: service_healthy   # รอให้ DB พร้อมจริงก่อน ไม่ใช่แค่ container start
+      migrate:
+        condition: service_completed_successfully   # (3) migrate ต้องจบด้วย exit 0 ก่อน
 
 volumes:
   pgdata:
