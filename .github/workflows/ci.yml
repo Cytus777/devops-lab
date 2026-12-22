@@ -43,9 +43,46 @@ jobs:
           name: test-results
           path: build/reports/tests/test/
 
+  # ---------- migration: จำลอง DB production แล้ว migrate ด้วยไฟล์ของ commit นี้ ----------
+  migration:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_DB: notes
+          POSTGRES_USER: notes
+          POSTGRES_PASSWORD: notes
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U notes -d notes"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # --network host = container flyway ใช้ network ของ runner จึงเห็น localhost:5432 (เหตุผลเดียวกับ job test)
+      FLYWAY: >-
+        docker run --rm --network host
+        -e FLYWAY_URL=jdbc:postgresql://localhost:5432/notes
+        -e FLYWAY_USER=notes -e FLYWAY_PASSWORD=notes
+        -v ${{ github.workspace }}/src/main/resources/db/migration:/flyway/sql:ro
+        flyway/flyway:12.11.0
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0              # ต้องมี history ทั้งหมด ถึงจะ checkout commit ของ main ได้
+      - name: Migrate with main's migrations (simulate production)
+        if: github.event_name == 'pull_request'
+        run: |
+          git checkout ${{ github.event.pull_request.base.sha }}
+          $FLYWAY migrate
+          git checkout ${{ github.sha }}
+      - name: Migrate with this commit's migrations
+        run: |
+          $FLYWAY migrate
+          $FLYWAY info
+
   # ---------- build: สร้าง image แล้ว push tag :<sha> ----------
   build:
-    needs: test                       # test ต้องผ่านก่อน
+    needs: [ test, migration ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
