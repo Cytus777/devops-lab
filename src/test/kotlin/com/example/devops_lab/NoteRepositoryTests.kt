@@ -11,6 +11,6 @@ class NoteRepositoryTests(@Autowired private val repo: NoteRepository) {
     @Test
     fun `save and read back a note`() {
         val saved = repo.save(Note(title = "from test"))
-        assertEquals("from test BROKEN", repo.findById(saved.id!!).get().title)
+        assertEquals("from test", repo.findById(saved.id!!).get().title)
     }
 }
